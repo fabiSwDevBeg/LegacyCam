@@ -48,6 +48,8 @@ On an upgraded connection, the multipart boundary is `--frame`. Each part includ
 
 Use Theos, ldid, Xcode with `ld-classic`, and the iOS 6.1, 7.1 and 16.5 SDKs. Set `THEOS` to the Theos checkout.
 
+GitHub Actions downloads iOS 6.1 and 7.1 from the public [Sn0wCooder/theos-sdks mirror](https://github.com/Sn0wCooder/theos-sdks) and unpacks the split ZIP archives. It downloads iOS 16.5 from the pinned [Theos SDK release](https://github.com/theos/sdks/releases/tag/master-146e41f). The SDKs installed on your Mac are used for local builds.
+
 ```sh
 make release-all
 ```

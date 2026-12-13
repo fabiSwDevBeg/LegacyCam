@@ -60,12 +60,15 @@ jobs:
             checkout="$RUNNER_TEMP/legacy-sdks"
             git init --initial-branch=main "$checkout"
             git -C "$checkout" remote add origin https://github.com/Sn0wCooder/theos-sdks.git
-            git -C "$checkout" sparse-checkout set "iPhoneOS$SDK_VERSION.sdk"
+            git -C "$checkout" sparse-checkout set --no-cone "/iPhoneOS$SDK_VERSION.sdk/"
             git -C "$checkout" fetch --depth 1 --filter=blob:none origin 3111c86f53b021dabee781aec3fb2d9fb8f3f862
             git -C "$checkout" checkout --detach FETCH_HEAD
-            mv "$checkout/iPhoneOS$SDK_VERSION.sdk" "$theos/sdks/"
+            # The legacy mirror stores each SDK as a split ZIP archive.
+            cat "$checkout/iPhoneOS$SDK_VERSION.sdk/"*.zip.[0-9][0-9][0-9] > "$RUNNER_TEMP/iphone-sdk.zip"
+            unzip -q "$RUNNER_TEMP/iphone-sdk.zip" -d "$theos/sdks"
             xcrun --find ld-classic
           fi
+          test -f "$theos/sdks/iPhoneOS$SDK_VERSION.sdk/SDKSettings.plist"
           echo "THEOS=$theos" >> "$GITHUB_ENV"
       - name: Build and inspect the release package
         run: |
