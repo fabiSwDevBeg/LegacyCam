@@ -37,6 +37,7 @@
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
     if (indexPath.section == 0 && indexPath.row == 0) {
+        cell.imageView.image = [UIImage imageNamed:@"AppIcon29x29"];
         cell.textLabel.text = @"Camera Permission";
         cell.detailTextLabel.text = [self cameraPermissionText];
         return cell;
@@ -45,7 +46,7 @@
     if (indexPath.section == 0 && indexPath.row == 1) {
         cell.textLabel.text = @"Request Camera Access";
         cell.textLabel.textColor = [UIColor blueColor];
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        cell.selectionStyle = UITableViewCellSelectionStyleBlue;
         return cell;
     }
 

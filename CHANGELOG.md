@@ -4,20 +4,13 @@ All notable changes to LegacyCam are documented in this file.
 
 The format loosely follows Keep a Changelog, and this project uses semantic versioning for package releases.
 
-## [Unreleased]
+## [1.1.0]
 
-### Added
-
-- Full English README covering runtime model, API routes, build targets, installation, iOS 12 permission flow, service control, Home Assistant usage, troubleshooting, and project layout.
-- Initial changelog based on the repository history.
-
-### Changed
-
-- Updated documentation to match the current SpringBoard-hosted and daemon-hosted runtime behavior.
-
-### Notes
-
-- The working tree also contains uncommitted source and Makefile changes for older SDK compatibility and iOS 6 helper targets. Those are intentionally listed here as unreleased until committed.
+- Require a per-camera bearer token for the HTTP API.
+- Keep video, health and torch control on the same connection to Home Assistant.
+- Use one active stream, skip JPEG encoding while idle and reduce capture resolution on iPhone 4.
+- Build gzip-compressed release packages for iOS 6.1.3, 7.1.2 and arm64 iOS 11–12 with GitHub Actions and publish the APT feeds through Pages.
+- Add branded repository icons, direct package downloads, and camera icons in the iOS app and Settings.
 
 ## [1.0.0] - 2026-07-10
 

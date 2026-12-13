@@ -9,6 +9,8 @@
         <string>LegacyCamPrefs</string>
         <key>cell</key>
         <string>PSLinkCell</string>
+        <key>icon</key>
+        <string>/Library/PreferenceLoader/Preferences/LegacyCamCamera.png</string>
         <key>isController</key>
         <true/>
         <key>label</key>

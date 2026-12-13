@@ -1,3 +1,4 @@
+#import <objc/message.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "HTTPServer.h"
@@ -102,11 +103,12 @@ static void LegacyCamSBScheduleRetry(void) {
                                                             repeats:YES];
 
     if ([LegacyCamSBRetryTimer respondsToSelector:@selector(setTolerance:)]) {
-        [LegacyCamSBRetryTimer performSelector:@selector(setTolerance:) withObject:@1.0];
+        ((void (*)(id, SEL, NSTimeInterval))objc_msgSend)(LegacyCamSBRetryTimer, @selector(setTolerance:), 1.0);
     }
 }
 
 static void LegacyCamSBApplyPreferences(void) {
+    [LegacyCamSBServer reloadAccessToken];
     LegacyCamSBEnsureCameraRunning();
 
     if (![LCPreferences isCameraEnabled]) {

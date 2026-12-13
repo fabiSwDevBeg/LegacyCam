@@ -1,3 +1,4 @@
+#import <objc/message.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LegacyCamDaemon.h"
@@ -9,6 +10,7 @@
 #import "LCLog.h"
 
 static BOOL LegacyCamShouldExit = NO;
+static HTTPServer *LegacyCamServer;
 static LCCameraManager *LegacyCamCamera = nil;
 static LCPowerManager *LegacyCamPowerManager = nil;
 static NSTimer *LegacyCamCameraRetryTimer = nil;
@@ -63,7 +65,7 @@ static void LegacyCamScheduleCameraRetry(void) {
                                                                 repeats:YES];
 
     if ([LegacyCamCameraRetryTimer respondsToSelector:@selector(setTolerance:)]) {
-        [LegacyCamCameraRetryTimer performSelector:@selector(setTolerance:) withObject:@1.0];
+        ((void (*)(id, SEL, NSTimeInterval))objc_msgSend)(LegacyCamCameraRetryTimer, @selector(setTolerance:), 1.0);
     }
 
     LCLog(@"camera retry/frame watchdog scheduled");
@@ -112,6 +114,7 @@ static void LegacyCamEnsureCameraRunning(void) {
 }
 
 static void LegacyCamApplyPreferences(void) {
+    [LegacyCamServer reloadAccessToken];
     if ([LCPreferences isCameraEnabled]) {
         LCLog(@"camera enabled in preferences");
         LegacyCamEnsureCameraRunning();
@@ -164,6 +167,7 @@ int LegacyCamDaemonMain(int argc, char *argv[]) {
         LCStatusManager *statusManager = [[LCStatusManager alloc] init];
 
         HTTPServer *server = [[HTTPServer alloc] init];
+        LegacyCamServer = server;
         server.camera = camera;
         server.statusManager = statusManager;
         [server start];

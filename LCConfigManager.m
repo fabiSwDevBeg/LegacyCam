@@ -20,8 +20,8 @@
     if (self) {
         _port = 8080;
         _deviceName = [self detectedDeviceName];
-        _version = @"1.0.0";
-        _build = @"single-stream-watchdog-20261030";
+        _version = @"1.1.0";
+        _build = @"legacycam/1";
 
         _maxStreamClients = 1;
 
@@ -30,7 +30,7 @@
             _frameIntervalUsec = 200000;
         } else {
             _streamQuality = 0.22;
-            _frameIntervalUsec = 66667;
+            _frameIntervalUsec = 100000;
         }
     }
 

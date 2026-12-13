@@ -1,0 +1,111 @@
+name: Build and release iOS packages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { make_target: release-ios6, label: ios6-armv7, sdk: '6.1', arch: armv7, minimum: '6.1' }
+          - { make_target: release-ios7, label: ios7-armv7, sdk: '7.1', arch: armv7, minimum: '7.1' }
+          - { make_target: release-ios11, label: ios11-12-arm64, sdk: '16.5', arch: arm64, minimum: '11.0' }
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      SDK_VERSION: ${{ matrix.sdk }}
+      PACKAGE_TARGET: ${{ matrix.make_target }}
+      PACKAGE_LABEL: ${{ matrix.label }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
+      DEPLOYMENT: ${{ matrix.minimum }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Theos and the target SDK
+        run: |
+          set -euo pipefail
+          theos="$RUNNER_TEMP/theos"
+          git init "$theos"
+          git -C "$theos" remote add origin https://github.com/theos/theos.git
+          git -C "$theos" fetch --depth 1 origin 9bc73406cf80b711ef4d02c15ff1dedc4478a275
+          git -C "$theos" checkout --detach FETCH_HEAD
+          git -C "$theos" submodule update --init --recursive --depth 1
+          brew install ldid make
+          if [[ "$SDK_VERSION" == 16.5 ]]; then
+            curl --fail --location --retry 3 \
+              https://github.com/theos/sdks/releases/download/master/iPhoneOS16.5.sdk.tar.xz \
+              -o "$RUNNER_TEMP/iphone-sdk.tar.xz"
+            tar -xJf "$RUNNER_TEMP/iphone-sdk.tar.xz" -C "$theos/sdks"
+          else
+            checkout="$RUNNER_TEMP/legacy-sdks"
+            git init "$checkout"
+            git -C "$checkout" remote add origin https://github.com/Sn0wCooder/theos-sdks.git
+            git -C "$checkout" sparse-checkout set "iPhoneOS$SDK_VERSION.sdk"
+            git -C "$checkout" fetch --depth 1 --filter=blob:none origin 3111c86f53b021dabee781aec3fb2d9fb8f3f862
+            git -C "$checkout" checkout --detach FETCH_HEAD
+            mv "$checkout/iPhoneOS$SDK_VERSION.sdk" "$theos/sdks/"
+            xcrun --find ld-classic
+          fi
+          echo "THEOS=$theos" >> "$GITHUB_ENV"
+      - name: Build and inspect the release package
+        run: |
+          set -euo pipefail
+          gmake "$PACKAGE_TARGET"
+          gmake copy-last-package "PACKAGE_LABEL=$PACKAGE_LABEL"
+          deb_version="$(awk '/^Version: / {print $2}' control)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$deb_version"
+          fi
+          package="packages/com.fabiswdevbeg.legacycam_${deb_version}_iphoneos-arm_${PACKAGE_LABEL}.deb"
+          scripts/check-deb.sh "$package" "$PACKAGE_ARCH" "$DEPLOYMENT"
+          mkdir -p release
+          cp "$package" release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: release/*.deb
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum ./*.deb > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes ./*.deb SHA256SUMS
+
+  pages:
+    if: github.ref_type == 'tag'
+    needs: release
+    uses: ./.github/workflows/pages.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets: inherit

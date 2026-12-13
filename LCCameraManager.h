@@ -11,5 +11,7 @@
 
 - (void)start;
 - (void)stop;
+- (void)setStreaming:(BOOL)streaming;
+- (NSData *)latestJPEGWithSequence:(NSUInteger *)sequence;
 
 @end

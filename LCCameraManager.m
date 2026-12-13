@@ -4,7 +4,6 @@
 #import "LCLog.h"
 #import <UIKit/UIKit.h>
 #import <CoreVideo/CoreVideo.h>
-#import <ImageIO/ImageIO.h>
 #import <objc/message.h>
 
 @interface LCCameraManager ()
@@ -16,8 +15,9 @@
     AVCaptureDeviceInput *sessionInput;
     AVCaptureVideoDataOutput *sessionOutput;
     dispatch_queue_t sessionOutputQueue;
-    CIContext *context;
     NSTimeInterval lastFrameTime;
+    NSTimeInterval lastSampleTime;
+    BOOL needsJPEG;
     NSTimeInterval sessionStartTime;
     NSString *_lastError;
 }
@@ -71,7 +71,10 @@
     AVCaptureSession *newSession = [[AVCaptureSession alloc] init];
     [self setLastError:nil];
 
-    if ([newSession canSetSessionPreset:AVCaptureSessionPreset640x480]) {
+    BOOL oldPhone = [[LCConfigManager sharedManager].deviceName hasPrefix:@"iPhone3,"];
+    if (oldPhone && [newSession canSetSessionPreset:AVCaptureSessionPreset352x288]) {
+        newSession.sessionPreset = AVCaptureSessionPreset352x288;
+    } else if ([newSession canSetSessionPreset:AVCaptureSessionPreset640x480]) {
         newSession.sessionPreset = AVCaptureSessionPreset640x480;
     } else if ([newSession canSetSessionPreset:AVCaptureSessionPresetLow]) {
         newSession.sessionPreset = AVCaptureSessionPresetLow;
@@ -133,6 +136,7 @@
         sessionOutput = output;
         sessionOutputQueue = q;
         lastFrameTime = 0;
+        lastSampleTime = 0;
         sessionStartTime = CFAbsoluteTimeGetCurrent();
     }
 
@@ -157,6 +161,7 @@
         self.latestJPEGSequence = self.latestJPEGSequence + 1;
         [self setLastError:nil];
         lastFrameTime = 0;
+        lastSampleTime = 0;
     }
 }
 
@@ -166,10 +171,12 @@
     @synchronized (self) {
         sessionToStop = session;
         session = nil;
+        self.latestJPEG = nil;
         sessionInput = nil;
         sessionOutput = nil;
         sessionOutputQueue = nil;
         lastFrameTime = 0;
+        lastSampleTime = 0;
         sessionStartTime = 0;
 
         if (!keepError) {
@@ -180,6 +187,23 @@
     if (sessionToStop) {
         [[NSNotificationCenter defaultCenter] removeObserver:self name:nil object:sessionToStop];
         [sessionToStop stopRunning];
+    }
+}
+
+- (void)setStreaming:(BOOL)streaming {
+    @synchronized (self) {
+        needsJPEG = streaming;
+        if (!streaming) {
+            self.latestJPEG = nil;
+            lastFrameTime = 0;
+        }
+    }
+}
+
+- (NSData *)latestJPEGWithSequence:(NSUInteger *)sequence {
+    @synchronized (self) {
+        *sequence = self.latestJPEGSequence;
+        return self.latestJPEG;
     }
 }
 
@@ -196,8 +220,8 @@
         }
 
         NSTimeInterval now = CFAbsoluteTimeGetCurrent();
-        if (lastFrameTime > 0) {
-            return now - lastFrameTime < 10.0;
+        if (lastSampleTime > 0) {
+            return now - lastSampleTime < 10.0 && (lastFrameTime == 0 || now - lastFrameTime < 10.0);
         }
 
         return sessionStartTime > 0 && now - sessionStartTime < 15.0;
@@ -328,12 +352,15 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
     NSTimeInterval frameInterval = [LCConfigManager sharedManager].frameIntervalUsec / 1000000.0;
 
     @synchronized (self) {
-        if (lastFrameTime > 0 && now - lastFrameTime < frameInterval) {
+        if (output != sessionOutput) {
+            return;
+        }
+        lastSampleTime = now;
+        if (!needsJPEG || (lastFrameTime > 0 && now - lastFrameTime < frameInterval)) {
             return;
         }
     }
 
-    lastFrameTime = now;
 
     CVImageBufferRef pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer);
 
@@ -390,11 +417,12 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
     CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
 
     if (jpg) {
-        self.latestJPEG = jpg;
-        self.latestJPEGSequence = self.latestJPEGSequence + 1;
-
         @synchronized (self) {
-            lastFrameTime = now;
+            if (output == sessionOutput && needsJPEG) {
+                self.latestJPEG = jpg;
+                self.latestJPEGSequence += 1;
+                lastFrameTime = now;
+            }
         }
     }
 }

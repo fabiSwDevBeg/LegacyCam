@@ -4,6 +4,13 @@
 <dict>
 	<key>CFBundleExecutable</key>
 	<string>LegacyCam</string>
+	<key>CFBundleDisplayName</key>
+	<string>LegacyCam</string>
+	<key>CFBundleIconFiles</key>
+	<array>
+		<string>AppIcon57x57</string>
+		<string>AppIcon72x72</string>
+	</array>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>
@@ -32,6 +39,7 @@
 				<string>AppIcon50x50</string>
 				<string>AppIcon72x72</string>
 				<string>AppIcon76x76</string>
+				<string>AppIcon83.5x83.5</string>
 			</array>
 			<key>UIPrerenderedIcon</key>
 			<true/>

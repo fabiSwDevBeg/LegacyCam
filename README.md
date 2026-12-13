@@ -1,356 +1,92 @@
 # LegacyCam
 
-LegacyCam is a lightweight MJPEG camera server for jailbroken iOS devices. It is designed for older iPhones that can be reused as simple network cameras, with a small runtime footprint and an HTTP API that works well with Home Assistant and other MJPEG clients.
+LegacyCam turns a jailbroken iPhone into an MJPEG camera for Home Assistant. The iPhone captures JPEG frames. Home Assistant shares the feed with the dashboard, records clips and handles motion detection.
 
-The default target is iPhone 4-class hardware on iOS 7, but the project also includes helper targets for iOS 6, iPhone 5-class armv7s builds, and arm64 iOS 12 devices.
+## Install on iOS
 
-## Features
+Use the feed that matches your device. The packages use the rootful jailbreak layout and require PreferenceLoader and a SpringBoard injection provider that satisfies the `mobilesubstrate` dependency.
 
-- MJPEG streaming over HTTP on port `8080`.
-- Camera status and health endpoints for automation.
-- Torch control endpoints with JSON responses.
-- PreferenceLoader switch to enable or disable camera capture.
-- Companion app for requesting and checking camera permission on iOS 7 and newer.
-- SpringBoard-hosted camera/server path on iOS 9 and newer, where a plain daemon cannot reliably access the camera.
-- launchd-managed background process with `RunAtLoad` and `KeepAlive`.
-- Low-overhead frame handling: each frame is JPEG-compressed once and shared with all stream clients.
-- Camera frame watchdog that retries a stalled capture session.
-- Timestamped rolling runtime log for HTTP, camera, permission, and flash events.
-- Idle sleep prevention while camera capture is enabled.
-- One active stream at a time; a new stream request takes over from the previous client.
+| iOS | Binary | Cydia or Sileo source |
+| --- | --- | --- |
+| 6.1.3 | armv7 | `https://fabiswdevbeg.github.io/LegacyCam/ios6/` |
+| 7.1.2 | armv7 | `https://fabiswdevbeg.github.io/LegacyCam/ios7/` |
+| 11 and 12 | arm64 | `https://fabiswdevbeg.github.io/LegacyCam/ios11-12/` |
 
-LegacyCam intentionally avoids transcoding, motion detection, audio, overlays, frame-by-frame logging, and heavyweight processing.
+The GitHub Pages sources become available after the release workflow deploys them. The 64-bit build targets arm64 SpringBoard devices. A12 devices that need an arm64e tweak slice have no verified build in this release.
 
-## Package Contents
+1. Add one source in Cydia or Sileo, then install **LegacyCam**. You can also download the matching .deb from [GitHub Releases](https://github.com/fabiSwDevBeg/LegacyCam/releases), check it against `SHA256SUMS`, transfer it to the device and install it with `dpkg -i`. Install package dependencies first when using `dpkg`.
+2. Run `uicache` if the companion app is missing or keeps its previous icon. Respring on iOS 11 or 12 after installing or upgrading the tweak.
+3. On iOS with a camera permission prompt, open **LegacyCam**, tap **Request Camera Access** and allow access.
+4. Open **Settings → LegacyCam** using the camera icon on the iPhone. Leave **Camera Enabled** on and set a unique **Access token**. Use 16–128 characters drawn from letters, digits and `. _ ~ -`. For example, generate a random value on your computer with `openssl rand -hex 24`.
+5. Add the camera in Home Assistant with the iPhone's IPv4 address or LAN hostname and the same token. See the [LegacyCam integration setup](https://github.com/fabiSwDevBeg/LegacyCam_HACS).
 
-The Debian package installs:
+If the legacy package manager cannot negotiate HTTPS with Pages, use the direct .deb transfer above. The published feed can also be mirrored to a local web server on a trusted LAN.
 
-- `LegacyCam.app`: companion app and daemon entry point.
-- `LegacyCamSpringBoard.dylib`: MobileSubstrate tweak injected into SpringBoard on iOS 9 and newer.
-- `LegacyCamPrefs.bundle`: PreferenceLoader settings panel.
-- `/Library/LaunchDaemons/com.fabiswdevbeg.legacycamd.plist`: launchd service definition.
-- Package scripts that create logs, load/unload the daemon, and try to pre-authorize camera access on writable TCC databases.
+## How the connection works
 
-## Runtime Model
+LegacyCam listens on TCP port `8080`. Keep that port on your trusted LAN and use a firewall or VLAN rule to allow the Home Assistant server's address only. The bearer token is carried over HTTP for compatibility with the older devices. Leaving the token empty blocks the network API.
 
-LegacyCam uses two hosting modes:
+Home Assistant opens one authenticated `GET /stream` connection per device. It requests `Upgrade: legacycam/1` and receives JPEG frames and a small JSON status part every five seconds from the same socket. Torch commands use that socket too. Home Assistant retries with backoff and uses the age of the last JPEG to mark connectivity. The setup wizard can send a short authenticated `/ping` before it starts streaming.
 
-- iOS 6 and iOS 7: the launch daemon starts the camera manager and HTTP server directly.
-- iOS 9 and newer: the launch daemon remains alive, but camera capture and the HTTP server are hosted inside SpringBoard through `LegacyCamSpringBoard.dylib`.
-
-The iOS 9+ SpringBoard host exists because newer iOS versions are stricter about camera access from a plain background daemon.
+The phone accepts one active stream. A second authenticated stream request receives `409 Conflict` and the existing feed continues. Changing the token disconnects the current stream. Disabling **Camera Enabled** pauses video and idle sleep prevention while the authenticated connection continues to report its status. The iPhone 4 uses a lower capture resolution where available and encodes up to about five frames per second. The server stops JPEG encoding whenever there is no stream client.
 
 ## HTTP API
 
-The server listens on:
+All routes require `Authorization: Bearer <token>`.
 
-```text
-http://DEVICE_IP:8080
-```
+| Request | Result |
+| --- | --- |
+| `GET /ping` | `{"ok":true}` for setup diagnostics |
+| `GET /status` | Camera, version, uptime, flash and stream status |
+| `GET /stream` | Legacy MJPEG stream, or `101 Switching Protocols` with `Connection: Upgrade` and `Upgrade: legacycam/1` |
+| `GET /flash/status` | Current torch availability, state and error |
+| `GET /flash/on`, `GET /flash/off` | Accepts a direct diagnostic torch command |
 
-Available routes:
+On an upgraded connection, the multipart boundary is `--frame`. Each part includes `Content-Type` and `Content-Length`, followed by the body and CRLF. JPEG parts use `image/jpeg`; heartbeat parts use `application/json`. Send `flash 1\n` or `flash 0\n` for the torch. The following JSON command reply includes `flash_result: true`, the actual torch state and any error. The ordinary MJPEG response contains JPEG parts and returns `503` when capture is unavailable.
 
-| Route | Method | Description |
-| --- | --- | --- |
-| `/` | `GET` | Diagnostics page with current status and links. |
-| `/stream` | `GET` | MJPEG stream using `multipart/x-mixed-replace`. |
-| `/status` | `GET` | JSON status payload. |
-| `/ping` | `GET` | Lightweight availability check. |
-| `/flash/on` | `GET` | Enables torch if available. |
-| `/flash/off` | `GET` | Disables torch if available. |
-| `/flash/status` | `GET` | Returns torch availability, state, and error details. |
+## Build locally
 
-### `/ping`
-
-```json
-{"ok":true}
-```
-
-### `/status`
-
-Example response:
-
-```json
-{
-  "online": true,
-  "flash": false,
-  "camera_enabled": true,
-  "camera_running": true,
-  "camera_error": "",
-  "uptime": 12345,
-  "version": "1.0.0",
-  "build": "single-stream-watchdog-20261030",
-  "device": "iPhone3,1",
-  "stream_clients": 1,
-  "flash_available": true,
-  "flash_error": "",
-  "frame_sequence": 250,
-  "latest_jpeg_bytes": 18421,
-  "max_stream_clients": 1,
-  "camera_producing_frames": true
-}
-```
-
-### `/flash/status`
-
-Example response:
-
-```json
-{
-  "enabled": false,
-  "available": true,
-  "error": ""
-}
-```
-
-### Error Responses
-
-`/stream` returns:
-
-- `503 Service Unavailable` when camera capture is disabled or not running.
-
-When a new `/stream` request arrives, it replaces the currently connected stream client.
-
-## Settings
-
-LegacyCam installs a PreferenceLoader panel at:
-
-```text
-Settings -> LegacyCam
-```
-
-The `Camera Enabled` switch defaults to on. Turning it off:
-
-- Stops camera capture.
-- Stops idle sleep prevention.
-- Keeps the HTTP service online.
-- Makes `/stream` return `503 Service Unavailable` until the switch is enabled again.
-- Updates `/status` through `camera_enabled`, `camera_running`, and `camera_error`.
-
-Preference changes are delivered through the Darwin notification:
-
-```text
-com.fabiswdevbeg.legacycam/preferenceschanged
-```
-
-## Build Requirements
-
-- Theos.
-- A jailbroken iOS target device.
-- MobileSubstrate.
-- PreferenceLoader.
-- SDK/toolchain support for the target architecture and deployment version.
-
-Theos does not support project paths containing spaces. If needed, build from a path without spaces.
-
-## Build
-
-Default build:
+Use Theos, ldid, Xcode with `ld-classic`, and the iOS 6.1, 7.1 and 16.5 SDKs. Set `THEOS` to the Theos checkout.
 
 ```sh
-make clean
-make package
-```
-
-The default Makefile configuration is:
-
-```text
-ARCHS=armv7
-TARGET=iphone:clang:7.1:7.1
-```
-
-Helper targets:
-
-```sh
-make package-ios6
-make package-ios7
-make package-iphone5
-make package-ios12
-make package-all
-```
-
-Release targets use `FINALPACKAGE=1`:
-
-```sh
-make release-ios6
-make release-ios7
-make release-iphone5
-make release-ios12
 make release-all
 ```
 
-`package-all` and `release-all` copy the generated packages to labelled filenames in `packages/`, for example:
+This produces three labelled packages under `packages/`. Use `make release-ios6`, `make release-ios7` or `make release-ios11` to build one target. The `release-ios11` build targets iOS 11.0 and is packaged for iOS 11 and 12. The `package-ios12`, `release-ios12` and iPhone 5 helper targets remain available for local builds. Release packages use gzip and declare firmware limits.
 
-```text
-packages/com.fabiswdevbeg.legacycam_1.0.0_iphoneos-arm_ios6-armv7.deb
-packages/com.fabiswdevbeg.legacycam_1.0.0_iphoneos-arm_ios7-armv7.deb
-packages/com.fabiswdevbeg.legacycam_1.0.0_iphoneos-arm_ios12-arm64.deb
-```
+## Publish the Cydia and Sileo repository on GitHub Pages
 
-For a pinned iOS 12 SDK, build manually:
+The [repository page template](repo/index.html) and its source icons live in this GitHub repository. The [release workflow](.github/workflows/release.yml) builds the three .deb files and publishes them with a SHA-256 manifest. The [Pages workflow](.github/workflows/pages.yml) publishes the landing page and the three APT feeds, including their package files and indexes.
 
-```sh
-make clean package FINALPACKAGE=1 ARCHS=arm64 TARGET=iphone:clang:12.4:12.0
-```
+1. In the **LegacyCam** GitHub repository, open **Settings → Pages**. Under **Build and deployment → Source**, select **GitHub Actions**. The workflows are already in the repository. See [GitHub's Pages setup guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow).
+2. Push the changes to the default branch. From the LC repository, tag and push the version in [`control`](control). For the first release of this version, run:
 
-## Install
+   ```sh
+   git tag v1.1.0
+   git push origin v1.1.0
+   ```
 
-Copy the generated package to the device and install it:
+3. In **Actions → Build and release iOS packages**, wait for the build, GitHub Release and Pages deployment. The site is at [fabiswdevbeg.github.io/LegacyCam](https://fabiswdevbeg.github.io/LegacyCam/). The page has a source URL and a direct .deb download for each supported firmware family. Paste the URL ending in `ios6/`, `ios7/` or `ios11-12/` into the package manager's Sources screen.
+4. To deploy again using an existing release, open **Actions → Publish LegacyCam on GitHub Pages → Run workflow** and enter its tag. The iOS repository can be published as soon as its .deb release is ready. If the two HA repositories have published assets for the same tag, Pages hosts those too. Until then, the page links to their GitHub Releases.
 
-```sh
-dpkg -i com.fabiswdevbeg.legacycam_1.0.0_iphoneos-arm.deb
-su - mobile
-uicache -a
-su - root
-killall SpringBoard
-```
+To sign the APT indexes, provide the repository's `APT_SIGNING_KEY` secret with a dedicated GPG signing key capable of signing unattended. Install the exported `legacycam-archive-key.asc` in the package manager's trust store where signing is required. The Pages feed otherwise relies on HTTPS.
 
-The package post-install script:
+### Preview locally
 
-- Creates `/var/mobile/Library/Logs/LegacyCam`.
-- Attempts to grant camera access to `com.fabiswdevbeg.legacycam` and `com.apple.springboard` when `/var/mobile/Library/TCC/TCC.db` is writable.
-- Reloads `/Library/LaunchDaemons/com.fabiswdevbeg.legacycamd.plist`.
-
-## Camera Permission Flow
-
-On iOS 7 and newer versions with camera privacy enforcement:
-
-1. Install the package.
-2. Run `uicache`.
-3. Open `LegacyCam` from the home screen.
-4. Tap `Request Camera Access`.
-5. Allow camera access.
-6. Check `http://DEVICE_IP:8080/status`.
-
-The permission is saved by iOS and is not revoked when the screen locks. On iOS 7, the camera and HTTP server run in the launchd service; the companion app only requests permission and can be closed afterward. Camera access can still be interrupted if another app takes the camera.
-
-If permission is missing, `/status` may report:
-
-```text
-camera_permission_not_determined
-camera_permission_denied
-```
-
-## Service Control
-
-Reload the launch daemon:
+After `make release-all`, generate and open the same static site locally:
 
 ```sh
-launchctl unload /Library/LaunchDaemons/com.fabiswdevbeg.legacycamd.plist
-launchctl load -w /Library/LaunchDaemons/com.fabiswdevbeg.legacycamd.plist
+python3 scripts/build-repo.py packages build/pages v1.1.0 --base-url http://127.0.0.1:8000
+python3 -m http.server 8000 --bind 127.0.0.1 --directory build/pages
 ```
 
-Check whether launchd knows about the service:
+Open `http://127.0.0.1:8000/` on the Mac. To serve a temporary mirror for an iPhone on a trusted LAN, use the Mac's LAN address as the host in both commands. The generated site is under `build/pages/`.
 
-```sh
-launchctl list | grep legacycam
-```
+## Diagnostics
 
-Logs:
+On iOS 6 and 7 the launch daemon hosts the camera and webserver directly. On iOS 11 and 12, the tweak hosts both in SpringBoard. The daemon remains registered with launchd.
 
-```sh
-tail -f /var/mobile/Library/Logs/LegacyCam/legacycamd.log
-tail -f /var/mobile/Library/Logs/LegacyCam/legacycamd.err
-tail -f /var/mobile/Library/Logs/LegacyCam/legacycam-runtime.log
-```
-
-`legacycam-runtime.log` contains timestamped service startup, HTTP requests, camera permissions and interruptions, frame-watchdog restarts, and flash outcomes. It rotates at 512 KB; the previous file is kept as `legacycam-runtime.log.1`.
-
-## Device Notes
-
-- iPhone 4 and similar iOS 7 devices should use the armv7 iOS 7 target.
-- iOS 6 builds are available through the armv7 iOS 6 helper target.
-- iPhone 5 uses armv7s and can be built with `package-iphone5` or `release-iphone5`.
-- iPhone 5s and newer 64-bit iOS 12 devices should use the arm64 iOS 12 target.
-- iPhone 5 does not officially run iOS 12.
-- Add `arm64e` only if your target jailbreak and Theos toolchain require it.
-
-Legacy devices are sensitive to sustained camera and Wi-Fi usage. Keep the device on power for continuous streaming.
-
-## Home Assistant Example
-
-Example MJPEG camera configuration:
-
-```yaml
-camera:
-  - platform: mjpeg
-    name: LegacyCam
-    mjpeg_url: http://DEVICE_IP:8080/stream
-```
-
-For availability checks, prefer `/ping` or `/status`.
-
-## Troubleshooting
-
-### `/ping` does not respond
-
-- Confirm the package is installed.
-- Confirm launchd loaded `com.fabiswdevbeg.legacycamd`.
-- Check the log files under `/var/mobile/Library/Logs/LegacyCam`.
-- Verify that port `8080` is reachable from your network.
-
-### `/stream` returns `503`
-
-- Check that `Settings -> LegacyCam -> Camera Enabled` is on.
-- Open `/status` and inspect `camera_running` and `camera_error`.
-- Open the app and check `Camera Permission`; use `Request Camera Access` if needed.
-- Check `camera_producing_frames` as well as `camera_running`; the watchdog logs and retries stale sessions.
-
-### Flash does not turn on
-
-Open `/flash/status` and inspect:
-
-```text
-available
-error
-```
-
-`/flash/on` and `/flash/off` return `202 Accepted` immediately; check `/flash/status` shortly afterward for the final state. Common errors include unavailable torch hardware, camera device unavailability, or a temporary lock/configuration failure.
-
-### Camera stops after pressing the power button
-
-LegacyCam asks iOS to prevent idle sleep while capture is enabled, but a manual hardware lock can still suspend or interrupt camera capture on older iOS versions. Keep the device awake and connected to power for long-running streams.
-
-## Project Layout
-
-```text
-LC/
-  Makefile
-  control
-  LegacyCamDaemon.*
-  LegacyCamSpringBoardHost.m
-  HTTPServer.*
-  LCCameraManager.*
-  LCCaptureDevice.*
-  FlashManager.*
-  LCConfigManager.*
-  LCStatusManager.*
-  LCPowerManager.*
-  LCPreferences.*
-  LCAppDelegate.*
-  LCRootViewController.*
-  LegacyCamPrefs/
-  Resources/
-  layout/
-```
-
-Key components:
-
-- `LegacyCamDaemon`: daemon lifecycle, preference handling, retry loop, and host selection.
-- `LegacyCamSpringBoardHost`: SpringBoard-hosted runtime for iOS 9 and newer.
-- `HTTPServer`: HTTP request parsing, JSON responses, diagnostics, stream delivery, and stream limits.
-- `LCCameraManager`: AVFoundation session, frame throttling, JPEG generation, camera errors, and latest-frame storage.
-- `FlashManager`: torch state and error reporting.
-- `LCStatusManager`: uptime and active stream-client tracking.
-- `LCConfigManager`: port, version, build tag, quality, frame interval, device name, and client limits.
-- `LCPowerManager`: idle sleep prevention through IOKit power assertions.
-- `LCPreferences`: PreferenceLoader-backed camera enable flag.
-- `LCRootViewController`: companion app UI for camera permission and daemon URL.
-
-## Version
-
-Package version: `1.0.0`
-
-Runtime version: `1.0.0`
-
-Runtime build: `ios7-4clients-20260619`
+- iOS camera settings are under **Settings → LegacyCam**. The Home Assistant integration settings are under **Settings → Devices & services → LegacyCam → Configure**.
+- A `401` response means the token is unset or did not match. A `409` means the phone already has a stream client. Close the other direct client before connecting from Home Assistant.
+- If the phone is reachable but no video appears, check **Camera Enabled**, camera permission and the camera error in `/status`. On iOS 11 or 12, respring after installing or updating.
+- Check `/var/mobile/Library/Logs/LegacyCam/legacycam-runtime.log` for the rolling camera, permission and HTTP log. The same directory contains the launchd stdout and stderr logs.

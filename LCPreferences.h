@@ -7,5 +7,6 @@ extern NSString * const LCPrefsChangedNotification;
 @interface LCPreferences : NSObject
 
 + (BOOL)isCameraEnabled;
++ (NSString *)accessToken;
 
 @end

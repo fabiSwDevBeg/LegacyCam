@@ -1,0 +1,84 @@
+name: Publish LegacyCam on GitHub Pages
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+    secrets:
+      APT_SIGNING_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published LegacyCam release tag (for example v1.1.0)
+        type: string
+        required: true
+
+concurrency:
+  group: legacycam-github-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Download and verify the published iOS packages
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.deb' --pattern SHA256SUMS --dir artifacts
+          (cd artifacts && sha256sum --check SHA256SUMS)
+      - name: Include HA assets when available
+        run: |
+          set -euo pipefail
+          mkdir -p site/ha
+          owner="${GITHUB_REPOSITORY%%/*}"
+          download_asset() {
+            local repository="$1" asset="$2"
+            local base_url="https://github.com/$owner/$repository/releases/download"
+            if ! curl --fail --location --retry 2 --max-time 25 --remove-on-error \
+                "$base_url/$RELEASE_TAG/$asset" -o "site/ha/$asset"; then
+              echo "::notice::$asset is unavailable for $RELEASE_TAG; the site will link to GitHub Releases"
+            fi
+          }
+          download_asset LegacyCam_HACS legacycam.zip
+          download_asset LegacyCam_HACS_Card legacycam-card.js
+      - name: Index the Cydia and Sileo feeds
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APT_SIGNING_KEY" ]]; then
+            export GNUPGHOME="$RUNNER_TEMP/legacycam-gpg"
+            install -d -m 700 "$GNUPGHOME"
+            printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+            gpg --batch --armor --export > site/legacycam-archive-key.asc
+          fi
+          python3 scripts/build-repo.py artifacts site "$RELEASE_TAG" --base-url "$PAGES_URL"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment

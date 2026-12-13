@@ -11,7 +11,7 @@
             <key>cell</key>
             <string>PSGroupCell</string>
             <key>footerText</key>
-            <string>When disabled, LegacyCam keeps the HTTP daemon online but stops camera capture and the MJPEG stream.</string>
+            <string>Disabling the camera pauses video. Home Assistant can still reach the service.</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -26,6 +26,28 @@
             <string>Camera Enabled</string>
             <key>PostNotification</key>
             <string>com.fabiswdevbeg.legacycam/preferenceschanged</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>footerText</key>
+            <string>Enter a private token (16–128 letters, digits or . _ ~ -) and copy it to the matching Home Assistant camera. Leave this blank to block network access.</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSEditTextCell</string>
+            <key>defaults</key>
+            <string>com.fabiswdevbeg.legacycam</string>
+            <key>key</key>
+            <string>AccessToken</string>
+            <key>label</key>
+            <string>Access token</string>
+            <key>isSecure</key>
+            <true/>
+            <key>autocapitalization</key>
+            <string>none</string>
+            <key>autocorrection</key>
+            <string>no</string>
         </dict>
     </array>
 </dict>

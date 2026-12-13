@@ -9,5 +9,6 @@
 @property (nonatomic, strong) LCStatusManager *statusManager;
 
 - (void)start;
+- (void)reloadAccessToken;
 
 @end
