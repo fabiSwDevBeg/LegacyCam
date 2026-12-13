@@ -20,7 +20,7 @@
     if (self) {
         _port = 8080;
         _deviceName = [self detectedDeviceName];
-        _version = @"1.1.0";
+        _version = @"1.1.1";
         _build = @"legacycam/1";
 
         _maxStreamClients = 1;

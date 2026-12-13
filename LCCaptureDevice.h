@@ -2,6 +2,7 @@
 
 @interface LCCaptureDevice : NSObject
 
++ (BOOL)requiresCameraAuthorization;
 + (AVCaptureDevice *)backVideoDevice;
 
 @end

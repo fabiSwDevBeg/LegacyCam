@@ -4,6 +4,10 @@ All notable changes to LegacyCam are documented in this file.
 
 The format loosely follows Keep a Changelog, and this project uses semantic versioning for package releases.
 
+## [1.1.1]
+
+- Start camera capture directly on iOS 6 and 7. Hide the camera-permission controls on those versions.
+
 ## [1.1.0]
 
 - Require a per-camera bearer token for the HTTP API.

@@ -16,7 +16,7 @@ The GitHub Pages sources become available after the release workflow deploys the
 
 1. Add one source in Cydia or Sileo, then install **LegacyCam**. You can also download the matching .deb from [GitHub Releases](https://github.com/fabiSwDevBeg/LegacyCam/releases), check it against `SHA256SUMS`, transfer it to the device and install it with `dpkg -i`. Install package dependencies first when using `dpkg`.
 2. Run `uicache` if the companion app is missing or keeps its previous icon. Respring on iOS 11 or 12 after installing or upgrading the tweak.
-3. On iOS with a camera permission prompt, open **LegacyCam**, tap **Request Camera Access** and allow access.
+3. On iOS 11 or 12, open **LegacyCam**, tap **Request Camera Access** and allow access when prompted. On iOS 6 or 7, LegacyCam starts the capture session directly.
 4. Open **Settings → LegacyCam** using the camera icon on the iPhone. Leave **Camera Enabled** on and set a unique **Access token**. Use 16–128 characters drawn from letters, digits and `. _ ~ -`. For example, generate a random value on your computer with `openssl rand -hex 24`.
 5. Add the camera in Home Assistant with the iPhone's IPv4 address or LAN hostname and the same token. See the [LegacyCam integration setup](https://github.com/fabiSwDevBeg/LegacyCam_HACS).
 
@@ -64,8 +64,8 @@ The [repository page template](repo/index.html) and its source icons live in thi
 2. Push the changes to the default branch. From the LC repository, tag and push the version in [`control`](control). For the first release of this version, run:
 
    ```sh
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v1.1.1
+   git push origin v1.1.1
    ```
 
 3. In **Actions → Build and release iOS packages**, wait for the build, GitHub Release and Pages deployment. The site is at [fabiswdevbeg.github.io/LegacyCam](https://fabiswdevbeg.github.io/LegacyCam/). The page has a source URL and a direct .deb download for each supported firmware family. Paste the URL ending in `ios6/`, `ios7/` or `ios11-12/` into the package manager's Sources screen.
@@ -80,7 +80,7 @@ To sign the APT indexes, provide the repository's `APT_SIGNING_KEY` secret with 
 After `make release-all`, generate and open the same static site locally:
 
 ```sh
-python3 scripts/build-repo.py packages build/pages v1.1.0 --base-url http://127.0.0.1:8000
+python3 scripts/build-repo.py packages build/pages v1.1.1 --base-url http://127.0.0.1:8000
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/pages
 ```
 
@@ -92,5 +92,5 @@ On iOS 6 and 7 the launch daemon hosts the camera and webserver directly. On iOS
 
 - iOS camera settings are under **Settings → LegacyCam**. The Home Assistant integration settings are under **Settings → Devices & services → LegacyCam → Configure**.
 - A `401` response means the token is unset or did not match. A `409` means the phone already has a stream client. Close the other direct client before connecting from Home Assistant.
-- If the phone is reachable but no video appears, check **Camera Enabled**, camera permission and the camera error in `/status`. On iOS 11 or 12, respring after installing or updating.
+- If the phone is reachable but no video appears, check **Camera Enabled** and the camera error in `/status`. On iOS 11 or 12, also check camera permission and respring after installing or updating.
 - Check `/var/mobile/Library/Logs/LegacyCam/legacycam-runtime.log` for the rolling camera, permission and HTTP log. The same directory contains the launchd stdout and stderr logs.

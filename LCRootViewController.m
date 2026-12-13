@@ -1,4 +1,5 @@
 #import "LCRootViewController.h"
+#import "LCCaptureDevice.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/message.h>
 #import "LCLog.h"
@@ -17,15 +18,15 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return [LCCaptureDevice requiresCameraAuthorization] ? 2 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : 1;
+    return [LCCaptureDevice requiresCameraAuthorization] && section == 0 ? 2 : 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) {
+    if ([LCCaptureDevice requiresCameraAuthorization] && section == 0) {
         return @"Grant camera access here. The permission remains granted when the screen locks; camera capture runs in the LegacyCam background service.";
     }
 
@@ -36,20 +37,20 @@
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
-    if (indexPath.section == 0 && indexPath.row == 0) {
-        cell.imageView.image = [UIImage imageNamed:@"AppIcon29x29"];
-        cell.textLabel.text = @"Camera Permission";
-        cell.detailTextLabel.text = [self cameraPermissionText];
+    if ([LCCaptureDevice requiresCameraAuthorization] && indexPath.section == 0) {
+        if (indexPath.row == 0) {
+            cell.imageView.image = [UIImage imageNamed:@"AppIcon29x29"];
+            cell.textLabel.text = @"Camera Permission";
+            cell.detailTextLabel.text = [self cameraPermissionText];
+        } else {
+            cell.textLabel.text = @"Request Camera Access";
+            cell.textLabel.textColor = [UIColor blueColor];
+            cell.selectionStyle = UITableViewCellSelectionStyleBlue;
+        }
         return cell;
     }
 
-    if (indexPath.section == 0 && indexPath.row == 1) {
-        cell.textLabel.text = @"Request Camera Access";
-        cell.textLabel.textColor = [UIColor blueColor];
-        cell.selectionStyle = UITableViewCellSelectionStyleBlue;
-        return cell;
-    }
-
+    cell.imageView.image = [UIImage imageNamed:@"AppIcon29x29"];
     cell.textLabel.text = @"Daemon URL";
     cell.detailTextLabel.text = @"http://device-ip:8080/status";
     return cell;
@@ -58,7 +59,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
-    if (indexPath.section == 0 && indexPath.row == 1) {
+    if ([LCCaptureDevice requiresCameraAuthorization] && indexPath.section == 0 && indexPath.row == 1) {
         if ([AVCaptureDevice respondsToSelector:@selector(requestAccessForMediaType:completionHandler:)]) {
             void (*requestAccess)(id, SEL, NSString *, void (^)(BOOL)) = (void *)objc_msgSend;
             requestAccess([AVCaptureDevice class],

@@ -1,6 +1,13 @@
 #import "LCCaptureDevice.h"
+#import <UIKit/UIKit.h>
 
 @implementation LCCaptureDevice
+
++ (BOOL)requiresCameraAuthorization {
+    // The presence of the AVFoundation selectors on iOS 7 is insufficient.
+    // The production legacy targets use the capture session directly.
+    return [[[UIDevice currentDevice] systemVersion] integerValue] >= 8;
+}
 
 + (AVCaptureDevice *)backVideoDevice {
 #pragma clang diagnostic push

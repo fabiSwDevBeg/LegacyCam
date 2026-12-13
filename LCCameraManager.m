@@ -29,14 +29,14 @@
         }
     }
 
-    // Check for camera authorization (iOS 7+)
-    if ([AVCaptureDevice respondsToSelector:@selector(authorizationStatusForMediaType:)]) {
+    if ([LCCaptureDevice requiresCameraAuthorization] &&
+        [AVCaptureDevice respondsToSelector:@selector(authorizationStatusForMediaType:)]) {
         NSInteger (*authorizationStatus)(id, SEL, NSString *) = (void *)objc_msgSend;
         NSInteger status = authorizationStatus([AVCaptureDevice class],
                                                @selector(authorizationStatusForMediaType:),
                                                AVMediaTypeVideo);
 
-        // Check for denied (1) or restricted (2)
+        // Restricted (1) or denied (2).
         if (status == 1 || status == 2) {
             [self setLastError:@"camera_permission_denied"];
             LCLog(@"camera permission denied or restricted");
@@ -64,8 +64,6 @@
             return;
         }
     }
-    // iOS 6 doesn't have camera authorization, proceed directly
-
     [self tearDownSessionKeepingError:NO];
 
     AVCaptureSession *newSession = [[AVCaptureSession alloc] init];
