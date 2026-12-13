@@ -61,14 +61,8 @@ This produces three labelled packages under `packages/`. Use `make release-ios6`
 The [repository page template](repo/index.html) and its source icons live in this GitHub repository. The [release workflow](.github/workflows/release.yml) builds the three .deb files and publishes them with a SHA-256 manifest. The [Pages workflow](.github/workflows/pages.yml) publishes the landing page and the three APT feeds, including their package files and indexes.
 
 1. In the **LegacyCam** GitHub repository, open **Settings → Pages**. Under **Build and deployment → Source**, select **GitHub Actions**. The workflows are already in the repository. See [GitHub's Pages setup guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow).
-2. Push the changes to the default branch. From the LC repository, tag and push the version in [`control`](control). For the first release of this version, run:
-
-   ```sh
-   git tag v1.1.1
-   git push origin v1.1.1
-   ```
-
-3. In **Actions → Build and release iOS packages**, wait for the build, GitHub Release and Pages deployment. The site is at [fabiswdevbeg.github.io/LegacyCam](https://fabiswdevbeg.github.io/LegacyCam/). The page has a source URL and a direct .deb download for each supported firmware family. Paste the URL ending in `ios6/`, `ios7/` or `ios11-12/` into the package manager's Sources screen.
+2. Push the changes to `main`. Open **Actions → Build and release iOS packages → Run workflow**, select **main**, and enter the version from [`control`](control) in **release_tag**, for example `1.1.1`. The workflow also accepts `v1.1.1`. For a new version, it builds the selected commit and creates the tag once all packages pass verification.
+3. Wait for the GitHub Release and Pages deployment. The site is at [fabiswdevbeg.github.io/LegacyCam](https://fabiswdevbeg.github.io/LegacyCam/). The page has a source URL and a direct .deb download for each supported firmware family. Paste the URL ending in `ios6/`, `ios7/` or `ios11-12/` into the package manager's Sources screen.
 4. To deploy again using an existing release, open **Actions → Publish LegacyCam on GitHub Pages → Run workflow** and enter its tag. The iOS repository can be published as soon as its .deb release is ready. If the two HA repositories have published assets for the same tag, Pages hosts those too. Until then, the page links to their GitHub Releases.
 
 If a tagged build failed before creating the release and the workflow has since been fixed, open **Actions → Build and release iOS packages → Run workflow**, select **main**, and enter the existing tag in **release_tag**. This uses the workflow from main and builds the source from the tag.

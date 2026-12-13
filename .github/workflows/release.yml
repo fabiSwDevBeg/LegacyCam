@@ -8,18 +8,56 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing version tag to build and publish (leave empty for a build only)
+        description: Version to publish, for example 1.1.1 (leave empty for a build only)
         type: string
         required: false
 
 permissions:
   contents: read
 
-env:
-  RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
-
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the source commit and release version
+        id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag=''
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            tag="v${REQUESTED_VERSION#v}"
+          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+
+          if [[ -n "$tag" ]]; then
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Enter a version such as 1.1.1 or v1.1.1."
+              exit 1
+            fi
+            ref="refs/tags/$tag"
+            remote_tag="$(git ls-remote origin "$ref")"
+            if [[ -n "$remote_tag" ]]; then
+              git fetch --depth 1 origin "$ref"
+              git checkout --detach FETCH_HEAD
+            fi
+            package_version="$(awk '/^Version: / {print $2}' control)"
+            if [[ "$tag" != "v$package_version" ]]; then
+              echo "::error::Requested $tag, but the selected source's control file says $package_version."
+              exit 1
+            fi
+          fi
+
+          printf 'sha=%s\ntag=%s\n' "$(git rev-parse HEAD)" "$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: source
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -36,10 +74,11 @@ jobs:
       PACKAGE_LABEL: ${{ matrix.label }}
       PACKAGE_ARCH: ${{ matrix.arch }}
       DEPLOYMENT: ${{ matrix.minimum }}
+      RELEASE_TAG: ${{ needs.source.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || '' }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - name: Install Theos and the target SDK
         run: |
@@ -90,12 +129,15 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-    needs: build
+    if: needs.source.outputs.tag != ''
+    needs: [source, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           path: release
@@ -103,18 +145,32 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.source.outputs.tag }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
         run: |
           set -euo pipefail
+          ref="refs/tags/$RELEASE_TAG"
+          remote_tag="$(git ls-remote origin "$ref")"
+          if [[ -z "$remote_tag" ]]; then
+            git push origin "$SOURCE_SHA:$ref"
+          else
+            git fetch --depth 1 origin "$ref"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$SOURCE_SHA" ]]; then
+              echo "::error::$RELEASE_TAG points to a different commit than the compiled packages."
+              exit 1
+            fi
+          fi
+
           cd release
           sha256sum ./*.deb > SHA256SUMS
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes ./*.deb SHA256SUMS
 
   pages:
-    needs: release
+    needs: [source, release]
     uses: ./.github/workflows/pages.yml
     with:
-      release_tag: ${{ inputs.release_tag || github.ref_name }}
+      release_tag: ${{ needs.source.outputs.tag }}
     permissions:
       contents: read
       pages: write
