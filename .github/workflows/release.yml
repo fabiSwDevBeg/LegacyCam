@@ -6,9 +6,17 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to build and publish (leave empty for a build only)
+        type: string
+        required: false
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
   build:
@@ -31,12 +39,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || '' }}
           persist-credentials: false
       - name: Install Theos and the target SDK
         run: |
           set -euo pipefail
           theos="$RUNNER_TEMP/theos"
-          git init "$theos"
+          git init --initial-branch=main "$theos"
           git -C "$theos" remote add origin https://github.com/theos/theos.git
           git -C "$theos" fetch --depth 1 origin 9bc73406cf80b711ef4d02c15ff1dedc4478a275
           git -C "$theos" checkout --detach FETCH_HEAD
@@ -44,12 +53,12 @@ jobs:
           brew install ldid make
           if [[ "$SDK_VERSION" == 16.5 ]]; then
             curl --fail --location --retry 3 \
-              https://github.com/theos/sdks/releases/download/master/iPhoneOS16.5.sdk.tar.xz \
+              https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz \
               -o "$RUNNER_TEMP/iphone-sdk.tar.xz"
             tar -xJf "$RUNNER_TEMP/iphone-sdk.tar.xz" -C "$theos/sdks"
           else
             checkout="$RUNNER_TEMP/legacy-sdks"
-            git init "$checkout"
+            git init --initial-branch=main "$checkout"
             git -C "$checkout" remote add origin https://github.com/Sn0wCooder/theos-sdks.git
             git -C "$checkout" sparse-checkout set "iPhoneOS$SDK_VERSION.sdk"
             git -C "$checkout" fetch --depth 1 --filter=blob:none origin 3111c86f53b021dabee781aec3fb2d9fb8f3f862
@@ -64,8 +73,8 @@ jobs:
           gmake "$PACKAGE_TARGET"
           gmake copy-last-package "PACKAGE_LABEL=$PACKAGE_LABEL"
           deb_version="$(awk '/^Version: / {print $2}' control)"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "$GITHUB_REF_NAME" = "v$deb_version"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            test "$RELEASE_TAG" = "v$deb_version"
           fi
           package="packages/com.fabiswdevbeg.legacycam_${deb_version}_iphoneos-arm_${PACKAGE_LABEL}.deb"
           scripts/check-deb.sh "$package" "$PACKAGE_ARCH" "$DEPLOYMENT"
@@ -78,7 +87,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -95,15 +104,14 @@ jobs:
           set -euo pipefail
           cd release
           sha256sum ./*.deb > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes ./*.deb SHA256SUMS
 
   pages:
-    if: github.ref_type == 'tag'
     needs: release
     uses: ./.github/workflows/pages.yml
     with:
-      release_tag: ${{ github.ref_name }}
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
     permissions:
       contents: read
       pages: write

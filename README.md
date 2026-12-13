@@ -69,6 +69,8 @@ The [repository page template](repo/index.html) and its source icons live in thi
 3. In **Actions → Build and release iOS packages**, wait for the build, GitHub Release and Pages deployment. The site is at [fabiswdevbeg.github.io/LegacyCam](https://fabiswdevbeg.github.io/LegacyCam/). The page has a source URL and a direct .deb download for each supported firmware family. Paste the URL ending in `ios6/`, `ios7/` or `ios11-12/` into the package manager's Sources screen.
 4. To deploy again using an existing release, open **Actions → Publish LegacyCam on GitHub Pages → Run workflow** and enter its tag. The iOS repository can be published as soon as its .deb release is ready. If the two HA repositories have published assets for the same tag, Pages hosts those too. Until then, the page links to their GitHub Releases.
 
+If a tagged build failed before creating the release and the workflow has since been fixed, open **Actions → Build and release iOS packages → Run workflow**, select **main**, and enter the existing tag in **release_tag**. This uses the workflow from main and builds the source from the tag.
+
 To sign the APT indexes, provide the repository's `APT_SIGNING_KEY` secret with a dedicated GPG signing key capable of signing unattended. Install the exported `legacycam-archive-key.asc` in the package manager's trust store where signing is required. The Pages feed otherwise relies on HTTPS.
 
 ### Preview locally
