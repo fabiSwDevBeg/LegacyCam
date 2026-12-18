@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# -ne 3 ]]; then
+  echo "Usage: $0 <package.deb> <architecture> <minimum-ios-version>" >&2
+  exit 2
+fi
+
 package="$1"
 arch="$2"
 minimum="$3"

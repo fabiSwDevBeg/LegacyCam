@@ -56,6 +56,16 @@ make release-all
 
 This produces three labelled packages under `packages/`. Use `make release-ios6`, `make release-ios7` or `make release-ios11` to build one target. The `release-ios11` build targets iOS 11.0 and is packaged for iOS 11 and 12. The `package-ios12`, `release-ios12` and iPhone 5 helper targets remain available for local builds. Release packages use gzip and declare firmware limits.
 
+## Tests
+
+Run the same package check as the release workflow on macOS with the Xcode command line tools. Pass the built `.deb`, its architecture and its minimum iOS version.
+
+```sh
+bash tests/check-deb.sh packages/com.fabiswdevbeg.legacycam_1.1.1_iphoneos-arm_ios11-12-arm64.deb arm64 11.0
+```
+
+The check verifies the Debian archive layout, binary architectures, deployment targets, code signatures and app and Settings icons.
+
 ## Publish the Cydia and Sileo repository on GitHub Pages
 
 The [repository page template](repo/index.html) and its source icons live in this GitHub repository. The [release workflow](.github/workflows/release.yml) builds the three .deb files and publishes them with a SHA-256 manifest. The [Pages workflow](.github/workflows/pages.yml) publishes the landing page and the three APT feeds, including their package files and indexes.

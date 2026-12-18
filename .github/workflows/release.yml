@@ -119,7 +119,7 @@ jobs:
             test "$RELEASE_TAG" = "v$deb_version"
           fi
           package="packages/com.fabiswdevbeg.legacycam_${deb_version}_iphoneos-arm_${PACKAGE_LABEL}.deb"
-          scripts/check-deb.sh "$package" "$PACKAGE_ARCH" "$DEPLOYMENT"
+          bash tests/check-deb.sh "$package" "$PACKAGE_ARCH" "$DEPLOYMENT"
           mkdir -p release
           cp "$package" release/
       - uses: actions/upload-artifact@v4
